@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -9,6 +10,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:intl/intl.dart';
 import '../features/tasks/models/task.dart';
+import 'alert_settings_service.dart';
 
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
@@ -23,6 +25,69 @@ class NotificationService {
   static const String _defaultChannelName = 'Task Reminders';
   static const String _defaultChannelDescription =
       'High-priority task alerts with sound and vibration';
+
+  /// Prefix for per-sound channels. Android freezes a channel's sound when it is
+  /// created, so bumping this forces fresh channels pointing at the new URIs.
+  static const String _soundChannelPrefix = 'flow_alarm_';
+  static const String _fileProviderAuthority = 'flow_todo_fileprovider';
+  static const MethodChannel _soundChannel = MethodChannel('flow/notification_sound');
+
+  static String _soundUri(String stagedName) =>
+      'content://$_fileProviderAuthority/app_sounds/${Uri.encodeComponent(stagedName)}';
+
+  /// Lets the system UI read a sound served by our private FileProvider.
+  /// Without this grant Android posts the notification silently.
+  static Future<void> _grantSoundUri(String uri) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _soundChannel.invokeMethod('grantSoundUri', {'uri': uri});
+    } catch (e) {
+      debugPrint('Flow: grantSoundUri failed: $e');
+    }
+  }
+
+  static final Map<String, String> _publishedSoundUris = {};
+
+  /// Returns the URI Android should play for a staged sound.
+  /// Android 10+: a copy in the public Notifications/Flow folder (MediaStore),
+  /// which the system can always read, even after a reboot with the app closed.
+  /// Older Android, or if that fails: our FileProvider URI plus a read grant.
+  static Future<String> _resolveSoundUri(String stagedName) async {
+    final cached = _publishedSoundUris[stagedName];
+    if (cached != null) return cached;
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final path = '${(await getApplicationSupportDirectory()).path}/sounds/$stagedName';
+        final media = await _soundChannel.invokeMethod<String>('publishSound', {'path': path});
+        if (media != null && media.isNotEmpty) {
+          _publishedSoundUris[stagedName] = media;
+          return media;
+        }
+      } catch (e) {
+        debugPrint('Flow: publishSound failed, using FileProvider: $e');
+      }
+    }
+    final uri = _soundUri(stagedName);
+    await _grantSoundUri(uri);
+    return uri;
+  }
+
+  /// Grants read access for every staged sound (FileProvider fallback path). Grants are lost on reboot,
+  /// so this runs on every app start.
+  static Future<void> _grantAllStagedSounds() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      final dir = Directory('${(await getApplicationSupportDirectory()).path}/sounds');
+      if (!await dir.exists()) return;
+      await for (final f in dir.list()) {
+        if (f is File) {
+          await _grantSoundUri(_soundUri(f.uri.pathSegments.last));
+        }
+      }
+    } catch (e) {
+      debugPrint('Flow: grantAllStagedSounds failed: $e');
+    }
+  }
 
   static final List<Future<void> Function()> _stopAudioCallbacks = [];
 
@@ -198,10 +263,18 @@ class NotificationService {
           await androidImplementation.deleteNotificationChannel('flow_task_reminders_v2');
           await androidImplementation.deleteNotificationChannel('flow_task_reminders_v3');
           await androidImplementation.deleteNotificationChannel('flow_task_reminders_v4');
+          // Old per-sound channels point at cache URIs the system could never read.
+          final channels = await androidImplementation.getNotificationChannels() ?? [];
+          for (final c in channels) {
+            if (c.id.startsWith('flow_sound_')) {
+              await androidImplementation.deleteNotificationChannel(c.id);
+            }
+          }
         } catch (_) {}
+        await _grantAllStagedSounds();
 
-        const AndroidNotificationChannel defaultChannel = AndroidNotificationChannel(
-          _defaultChannelId,
+        const AndroidNotificationChannel defaultChannel = AndroidNotificationChannel(_defaultChannelId,
+  
           _defaultChannelName,
           description: _defaultChannelDescription,
           importance: Importance.max,
@@ -212,11 +285,28 @@ class NotificationService {
         );
 
         await androidImplementation.createNotificationChannel(defaultChannel);
-        await androidImplementation.requestNotificationsPermission();
+
       }
       _isInitialized = true;
     } catch (e) {
       debugPrint('NotificationService init error: $e');
+    }
+  }
+
+  /// Safely requests notification permissions after UI has mounted.
+  static Future<bool> requestNotificationPermissions() async {
+    try {
+      final status = await Permission.notification.status;
+      if (!status.isGranted) {
+        final res = await Permission.notification.request();
+        if (res.isGranted) return true;
+      }
+      final androidPlugin = _notificationsPlugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final granted = await androidPlugin?.requestNotificationsPermission();
+      return granted ?? status.isGranted;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -279,8 +369,8 @@ class NotificationService {
       }
 
       const details = NotificationDetails(
-        android: AndroidNotificationDetails(
-          _defaultChannelId,
+        android: AndroidNotificationDetails(_defaultChannelId,
+  
           _defaultChannelName,
           channelDescription: _defaultChannelDescription,
           importance: Importance.max,
@@ -303,7 +393,7 @@ class NotificationService {
 
       await _notificationsPlugin.show(
         999999,
-        'Flow Todo: Notifications Active',
+        'Flow: Notifications Active',
         'Your alert and notification sound are working perfectly.',
         details,
       );
@@ -334,7 +424,7 @@ class NotificationService {
 
       final scheduled = await _scheduleZonedNotification(
         id: 888888,
-        title: 'Flow Todo: Scheduled Alert',
+        title: 'Flow: Scheduled Alert',
         body: 'Exact background scheduling is working perfectly on your device!',
         triggerAt: triggerAt,
         primaryDetails: details,
@@ -385,7 +475,7 @@ class NotificationService {
       await init();
 
       // Ensure notification permissions are requested on Android 13+ and iOS
-      await Permission.notification.request();
+      // Soft check: permissions already requested on startup
 
       // Check and request exact alarm permission if needed
       final androidPlugin = _notificationsPlugin
@@ -394,7 +484,7 @@ class NotificationService {
         try {
           final canExact = await androidPlugin.canScheduleExactNotifications() ?? false;
           if (!canExact) {
-            await androidPlugin.requestExactAlarmsPermission();
+            debugPrint('Flow: Exact alarms disabled, falling back to safe schedule modes');
           }
         } catch (_) {}
       }
@@ -405,8 +495,12 @@ class NotificationService {
       final now = DateTime.now();
 
       // Prepare Android & iOS Notification Details
-      final String? stagedSound = (task.soundPath != null && task.soundPath!.isNotEmpty)
-          ? await _stageSoundForDelivery(task.soundPath!)
+      // Per-task sound wins; otherwise the app-wide default sound (if set).
+      final String? effectiveSound = (task.soundPath != null && task.soundPath!.isNotEmpty)
+          ? task.soundPath
+          : AlertSettingsService.current.defaultSoundPath;
+      final String? stagedSound = (effectiveSound != null && effectiveSound.isNotEmpty)
+          ? await _stageSoundForDelivery(effectiveSound)
           : null;
 
       final NotificationDetails notificationDetails =
@@ -529,24 +623,33 @@ class NotificationService {
   }
 
   static Future<NotificationDetails> _buildNotificationDetails(Task task, String? stagedSound) async {
+    final alertSettings = AlertSettingsService.current;
+    final bool playSound = alertSettings.soundEnabled;
+    final Int64List vibrationPattern = alertSettings.vibrationPattern;
+    final String? soundUri =
+        (stagedSound != null && playSound) ? await _resolveSoundUri(stagedSound) : null;
+    // Channel sound is fixed at creation, so the channel is keyed on the exact URI.
+    final String channelId = soundUri != null
+        ? '$_soundChannelPrefix${soundUri.hashCode & 0x7FFFFFFF}'
+        : _defaultChannelId;
+
     AndroidNotificationDetails androidDetails;
-    if (stagedSound != null) {
-      final String channelId = 'flow_sound_${stagedSound.hashCode & 0x7FFFFFFF}';
-      final UriAndroidNotificationSound customSound =
-          UriAndroidNotificationSound('content://flow_todo_fileprovider/app_cache/sounds/$stagedSound');
+    if (soundUri != null) {
+      final UriAndroidNotificationSound customSound = UriAndroidNotificationSound(soundUri);
 
       try {
         final androidImplementation = _notificationsPlugin
             .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
         if (androidImplementation != null) {
-          final customChannel = AndroidNotificationChannel(
-            channelId,
+          final customChannel = AndroidNotificationChannel(channelId,
+
             'Task Reminder (${task.title})',
             description: 'Custom sound alert for tasks',
             importance: Importance.max,
             playSound: true,
             sound: customSound,
             enableVibration: true,
+            vibrationPattern: vibrationPattern,
             showBadge: true,
             audioAttributesUsage: AudioAttributesUsage.alarm,
           );
@@ -554,13 +657,14 @@ class NotificationService {
         }
       } catch (_) {}
 
-      androidDetails = AndroidNotificationDetails(
-        channelId,
+      androidDetails = AndroidNotificationDetails(channelId,
+
         'Task Reminder (${task.title})',
         channelDescription: 'Custom sound alert for tasks',
         sound: customSound,
         playSound: true,
         enableVibration: true,
+        vibrationPattern: vibrationPattern,
         importance: Importance.max,
         priority: Priority.high,
         visibility: NotificationVisibility.public,
@@ -570,14 +674,34 @@ class NotificationService {
         actions: const <AndroidNotificationAction>[_stopSoundAction],
       );
     } else {
-      androidDetails = const AndroidNotificationDetails(
-        _defaultChannelId,
+      try {
+        final androidImplementation = _notificationsPlugin
+            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        if (androidImplementation != null) {
+          final dynChannel = AndroidNotificationChannel(channelId,
+
+            _defaultChannelName,
+            description: _defaultChannelDescription,
+            importance: Importance.max,
+            playSound: playSound,
+            enableVibration: true,
+            vibrationPattern: vibrationPattern,
+            showBadge: true,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+          );
+          await androidImplementation.createNotificationChannel(dynChannel);
+        }
+      } catch (_) {}
+
+      androidDetails = AndroidNotificationDetails(channelId,
+
         _defaultChannelName,
         channelDescription: _defaultChannelDescription,
         importance: Importance.max,
         priority: Priority.high,
-        playSound: true,
+        playSound: playSound,
         enableVibration: true,
+        vibrationPattern: vibrationPattern,
         visibility: NotificationVisibility.public,
         category: AndroidNotificationCategory.alarm,
         audioAttributesUsage: AudioAttributesUsage.alarm,
@@ -586,10 +710,10 @@ class NotificationService {
       );
     }
 
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
+    final DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
-      presentSound: true,
+      presentSound: playSound,
       interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
@@ -597,15 +721,20 @@ class NotificationService {
   }
 
   static NotificationDetails _buildFallbackDetails() {
-    return const NotificationDetails(
-      android: AndroidNotificationDetails(
-        _defaultChannelId,
+    final alertSettings = AlertSettingsService.current;
+    final bool playSound = alertSettings.soundEnabled;
+    final Int64List vibrationPattern = alertSettings.vibrationPattern;
+
+    return NotificationDetails(
+      android: AndroidNotificationDetails(_defaultChannelId,
+
         _defaultChannelName,
         channelDescription: _defaultChannelDescription,
         importance: Importance.max,
         priority: Priority.high,
-        playSound: true,
+        playSound: playSound,
         enableVibration: true,
+        vibrationPattern: vibrationPattern,
         visibility: NotificationVisibility.public,
         category: AndroidNotificationCategory.alarm,
         audioAttributesUsage: AudioAttributesUsage.alarm,
@@ -615,7 +744,7 @@ class NotificationService {
       iOS: DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
-        presentSound: true,
+        presentSound: playSound,
         interruptionLevel: InterruptionLevel.timeSensitive,
       ),
     );
@@ -725,7 +854,8 @@ class NotificationService {
     }
   }
 
-  /// Copies a task sound into the cache `sounds/` directory so the
+  /// Copies a task sound into the app's files `sounds/` directory (not the
+  /// cache, which Android may clear before the alarm fires) so the
   /// FileProvider URI handed to the notification system always resolves.
   /// Returns the staged basename, or null when staging failed (caller falls
   /// back to the default channel).
@@ -733,12 +863,17 @@ class NotificationService {
     try {
       final src = File(soundPath);
       if (!await src.exists()) return null;
-      final cacheDir = await getTemporaryDirectory();
-      final destDir = Directory('${cacheDir.path}/sounds');
+      final baseDir = await getApplicationSupportDirectory();
+      final destDir = Directory('${baseDir.path}/sounds');
       await destDir.create(recursive: true);
       final name = soundPath.split('/').last.split('\\').last;
       if (name.isEmpty) return null;
-      await src.copy('${destDir.path}/$name');
+      final dest = File('${destDir.path}/$name');
+      if (dest.path != src.path) {
+        if (!await dest.exists() || await dest.length() != await src.length()) {
+          await src.copy(dest.path);
+        }
+      }
       return name;
     } catch (_) {
       return null;
@@ -747,6 +882,9 @@ class NotificationService {
 
   /// Plays custom sound file directly using just_audio for full-fidelity active foreground playback
   static Future<void> playForegroundSound(String soundPath) async {
+    final alertSettings = AlertSettingsService.current;
+    if (!alertSettings.soundEnabled) return;
+
     try {
       await _foregroundPlayerSub?.cancel();
       if (_foregroundPlayer != null) {
@@ -754,6 +892,7 @@ class NotificationService {
       } else {
         _foregroundPlayer = AudioPlayer();
       }
+      await _foregroundPlayer!.setVolume(alertSettings.soundVolume);
       _foregroundPlayerSub = _foregroundPlayer!.playerStateStream.listen((state) {
         if (state.processingState == ProcessingState.completed) {
           _foregroundPlayer?.stop();

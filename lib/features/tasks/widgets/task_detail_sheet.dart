@@ -5,10 +5,11 @@ import '../models/task.dart';
 import '../models/recurrence_rule.dart';
 import '../providers/task_provider.dart';
 import '../../categories/providers/category_provider.dart';
-import '../../../widgets/task_banner_card.dart';
+import '../../../widgets/task_banner_card.dart' hide resolveCategoryLabel;
 import '../../../services/media_import_service.dart';
 import 'sound_selection_modal.dart';
 import '../utils/task_ui_helpers.dart';
+import '../../../widgets/flow_toast.dart';
 
 void showTaskDetailSheet(BuildContext context, WidgetRef ref, Task task) {
   final subtaskController = TextEditingController();
@@ -347,14 +348,7 @@ void showTaskDetailSheet(BuildContext context, WidgetRef ref, Task task) {
                                     dueDate: newDue,
                                   );
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Start time updated. Completion target moved to ${DateFormat('MMM d, h:mm a').format(newDue)}.',
-                                    ),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
+                                flowToast('Start time updated. Completion target moved to ${DateFormat('MMM d, h:mm a').format(newDue)}.');
                               }
                             } else {
                               await ref.read(taskListProvider.notifier).updateTaskReminder(
@@ -464,15 +458,7 @@ void showTaskDetailSheet(BuildContext context, WidgetRef ref, Task task) {
                             final newDue = DateTime(date.year, date.month, date.day, time.hour, time.minute);
                             if (liveTask.reminderAt != null && newDue.isBefore(liveTask.reminderAt!)) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Completion target cannot be earlier than start time (${DateFormat('MMM d, h:mm a').format(liveTask.reminderAt!)}).',
-                                    ),
-                                    backgroundColor: Colors.redAccent,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
+                                flowToast('Completion target cannot be earlier than start time (${DateFormat('MMM d, h:mm a').format(liveTask.reminderAt!)}).', type: FlowToastType.error);
                               }
                               return;
                             }
@@ -533,15 +519,7 @@ void showTaskDetailSheet(BuildContext context, WidgetRef ref, Task task) {
                             final newDue = DateTime(date.year, date.month, date.day, time.hour, time.minute);
                             if (liveTask.reminderAt != null && newDue.isBefore(liveTask.reminderAt!)) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Completion target cannot be earlier than start time (${DateFormat('MMM d, h:mm a').format(liveTask.reminderAt!)}).',
-                                    ),
-                                    backgroundColor: Colors.redAccent,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
+                                flowToast('Completion target cannot be earlier than start time (${DateFormat('MMM d, h:mm a').format(liveTask.reminderAt!)}).', type: FlowToastType.error);
                               }
                               return;
                             }

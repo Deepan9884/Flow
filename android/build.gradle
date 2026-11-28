@@ -10,6 +10,22 @@ subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
 subprojects {
+    project.plugins.withId('com.android.library') {
+        if (!project.android.hasProperty('namespace') || project.android.namespace == null) {
+            project.android.namespace = project.name == 'isar_flutter_libs' ? 'dev.isar.isar_flutter_libs' : "dev.flutter.plugins.${project.name.replaceAll('[^a-zA-Z0-9_]', '_')}"
+        }
+    }
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            project.android {
+                compileSdkVersion 34
+                buildToolsVersion "34.0.0"
+            }
+        }
+    }
+}
+
+subprojects {
     project.evaluationDependsOn(':app')
 }
 

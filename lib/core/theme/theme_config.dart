@@ -19,6 +19,7 @@ class ThemeConfig with _$ThemeConfig {
     @Default(false) bool isDark,
     @Default(true) bool notificationsEnabled,
     String? appWallpaperPath, // global app background image, local file path
+    @Default(false) bool followSystem, // follow OS light/dark, overrides isDark
   }) = _ThemeConfig;
 
   // Isar integer identity generated via stable hashing of unique String ID

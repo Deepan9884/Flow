@@ -153,7 +153,7 @@ class KanbanTaskCard extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    category.name.toUpperCase(),
+                                    category.name,
                                     style: TextStyle(
                                       fontFamily: 'Inter',
                                       fontSize: 10,
@@ -414,144 +414,148 @@ class KanbanTaskCard extends StatelessWidget {
                           if (totalSubtasks > 0 || formattedDueDate != null || task.soundPath != null || (task.dueDate == null && task.reminderAt == null)) ...[
                             const SizedBox(height: 10),
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                if (formattedDueDate != null) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isOverdue
-                                          ? (isDark
-                                              ? const Color(0xFF7F1D1D).withOpacity(0.4)
-                                              : const Color(0xFFFEE2E2))
-                                          : (isDark
-                                              ? Colors.white.withOpacity(0.06)
-                                              : Colors.grey.withOpacity(0.1)),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.schedule_rounded,
-                                          size: 11,
-                                          color: isOverdue
-                                              ? const Color(0xFFEF4444)
-                                              : (isDark
-                                                  ? Colors.white60
-                                                  : Colors.black54),
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          formattedDueDate,
-                                          style: TextStyle(
-                                            fontFamily: 'Inter',
-                                            fontSize: 10.5,
-                                            fontWeight: isOverdue
-                                                ? FontWeight.bold
-                                                : FontWeight.w500,
+                                Expanded(
+                                  child: Wrap(
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (formattedDueDate != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
                                             color: isOverdue
-                                                ? const Color(0xFFEF4444)
+                                                ? (isDark
+                                                    ? const Color(0xFF7F1D1D).withOpacity(0.4)
+                                                    : const Color(0xFFFEE2E2))
                                                 : (isDark
+                                                    ? Colors.white.withOpacity(0.06)
+                                                    : Colors.grey.withOpacity(0.1)),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.schedule_rounded,
+                                                size: 11,
+                                                color: isOverdue
+                                                    ? const Color(0xFFEF4444)
+                                                    : (isDark
+                                                        ? Colors.white60
+                                                        : Colors.black54),
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                formattedDueDate,
+                                                style: TextStyle(
+                                                  fontFamily: 'Inter',
+                                                  fontSize: 10.5,
+                                                  fontWeight: isOverdue
+                                                      ? FontWeight.bold
+                                                      : FontWeight.w500,
+                                                  color: isOverdue
+                                                      ? const Color(0xFFEF4444)
+                                                      : (isDark
+                                                          ? Colors.white60
+                                                          : Colors.black54),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      else if (task.dueDate == null && task.reminderAt == null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF065F46).withOpacity(0.3)
+                                                : const Color(0xFFD1FAE5),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.spa_rounded,
+                                                size: 11,
+                                                color: isDark
+                                                    ? const Color(0xFF6EE7B7)
+                                                    : const Color(0xFF047857),
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                'At Leisure',
+                                                style: TextStyle(
+                                                  fontFamily: 'Inter',
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isDark
+                                                      ? const Color(0xFF6EE7B7)
+                                                      : const Color(0xFF047857),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (totalSubtasks > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? Colors.white.withOpacity(0.06)
+                                                : Colors.grey.withOpacity(0.1),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.checklist_rounded,
+                                                size: 11,
+                                                color: isDark
                                                     ? Colors.white60
-                                                    : Colors.black54),
+                                                    : Colors.black54,
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                '$completedSubtasks/$totalSubtasks',
+                                                style: TextStyle(
+                                                  fontFamily: 'Inter',
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: isDark
+                                                      ? Colors.white60
+                                                      : Colors.black54,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ] else if (task.dueDate == null && task.reminderAt == null) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? const Color(0xFF065F46).withOpacity(0.3)
-                                          : const Color(0xFFD1FAE5),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
+                                      if (task.soundPath != null &&
+                                          task.soundPath!.isNotEmpty)
                                         Icon(
-                                          Icons.spa_rounded,
-                                          size: 11,
+                                          Icons.volume_up_rounded,
+                                          size: 13,
                                           color: isDark
-                                              ? const Color(0xFF6EE7B7)
-                                              : const Color(0xFF047857),
+                                              ? Colors.white54
+                                              : Colors.black45,
                                         ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          'At Leisure',
-                                          style: TextStyle(
-                                            fontFamily: 'Inter',
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: isDark
-                                                ? const Color(0xFF6EE7B7)
-                                                : const Color(0xFF047857),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 8),
-                                ],
-                                if (totalSubtasks > 0) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? Colors.white.withOpacity(0.06)
-                                          : Colors.grey.withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.checklist_rounded,
-                                          size: 11,
-                                          color: isDark
-                                              ? Colors.white60
-                                              : Colors.black54,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          '$completedSubtasks/$totalSubtasks',
-                                          style: TextStyle(
-                                            fontFamily: 'Inter',
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w500,
-                                            color: isDark
-                                                ? Colors.white60
-                                                : Colors.black54,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                if (task.soundPath != null &&
-                                    task.soundPath!.isNotEmpty) ...[
-                                  Icon(
-                                    Icons.volume_up_rounded,
-                                    size: 13,
-                                    color: isDark
-                                        ? Colors.white54
-                                        : Colors.black45,
-                                  ),
-                                ],
-                                const Spacer(),
+                                ),
+                                const SizedBox(width: 4),
                                 Icon(
                                   Icons.drag_indicator_rounded,
                                   size: 16,

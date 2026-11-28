@@ -7,6 +7,7 @@ class TiltBanner extends StatefulWidget {
   final double bgMultiplier;
   final double fgMultiplier;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool enableTilt;
 
   const TiltBanner({
@@ -17,6 +18,7 @@ class TiltBanner extends StatefulWidget {
     this.bgMultiplier = 0.4,
     this.fgMultiplier = 1.0,
     this.onTap,
+    this.onLongPress,
     this.enableTilt = true,
   });
 
@@ -97,6 +99,7 @@ class _TiltBannerState extends State<TiltBanner> with SingleTickerProviderStateM
     if (!widget.enableTilt) {
       return GestureDetector(
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         child: Stack(
           fit: StackFit.passthrough,
           children: [
@@ -144,6 +147,7 @@ class _TiltBannerState extends State<TiltBanner> with SingleTickerProviderStateM
 
     return GestureDetector(
       onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       onPanStart: _handlePanStart,
       onPanUpdate: _handlePanUpdate,
       onPanEnd: _handlePanEnd,

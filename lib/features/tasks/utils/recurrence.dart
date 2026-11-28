@@ -100,7 +100,9 @@ DateTime getNextWeeklyOccurrence(DateTime fromDate, List<int> days) {
 bool taskOccursOnDay(Task task, DateTime day) {
   bool isSameDay(DateTime? dt) {
     if (dt == null) return false;
-    return dt.year == day.year && dt.month == day.month && dt.day == day.day;
+    final l = dt.toLocal();
+    final d = day.toLocal();
+    return l.year == d.year && l.month == d.month && l.day == d.day;
   }
 
   // 1. Direct match on scheduled start or completion date
@@ -125,8 +127,10 @@ bool taskOccursOnDay(Task task, DateTime day) {
   if (task.reminderAt != null && task.dueDate != null) {
     anchorDt = task.reminderAt!.isBefore(task.dueDate!) ? task.reminderAt! : task.dueDate!;
   }
-  final anchor = DateTime(anchorDt.year, anchorDt.month, anchorDt.day);
-  final target = DateTime(day.year, day.month, day.day);
+  final lAnchor = anchorDt.toLocal();
+  final lDay = day.toLocal();
+  final anchor = DateTime(lAnchor.year, lAnchor.month, lAnchor.day);
+  final target = DateTime(lDay.year, lDay.month, lDay.day);
 
   // Recurrence only occurs on or after the starting anchor date
   if (target.isBefore(anchor)) {
@@ -168,4 +172,94 @@ bool taskOccursOnDay(Task task, DateTime day) {
     case RecurrenceFrequency.none:
       return false;
   }
+}
+
+/// Checks if a completed recurring task should rollover to active state for its next cycle.
+bool shouldRecurrenceRollover({required Task task, required DateTime now}) {
+  if (!task.isCompleted) return false;
+  final rule = task.recurrence;
+  if (rule == null || rule.frequency == RecurrenceFrequency.none) return false;
+
+  final today = DateTime(now.year, now.month, now.day);
+  final completedDay = DateTime((task.completedAt ?? task.updatedAt).year, (task.completedAt ?? task.updatedAt).month, (task.completedAt ?? task.updatedAt).day);
+
+  // If completed on a previous calendar day, check if it's due for rollover
+  if (completedDay.isBefore(today)) {
+    if (task.dueDate != null && task.dueDate!.isBefore(today)) {
+      return true;
+    }
+    if (task.reminderAt != null && task.reminderAt!.isBefore(now)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Checks whether an uncompleted task is active/scheduled for the given day.
+bool isTaskActiveForDay(Task task, DateTime day) {
+  final rule = task.recurrence;
+  if (rule != null && rule.frequency != RecurrenceFrequency.none) {
+    return taskOccursOnDay(task, day);
+  }
+
+  if (task.dueDate == null && task.reminderAt == null) {
+    return true;
+  }
+
+  final lDay = day.toLocal();
+  final target = DateTime(lDay.year, lDay.month, lDay.day);
+  DateTime? scheduledDate = task.dueDate ?? task.reminderAt;
+  if (scheduledDate != null) {
+    final sLocal = scheduledDate.toLocal();
+    final schedDay = DateTime(sLocal.year, sLocal.month, sLocal.day);
+    if (schedDay.isAtSameMomentAs(target)) {
+      return true;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (target.isAtSameMomentAs(today) && schedDay.isBefore(today)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Checks whether a task was completed on the given day.
+bool isCompletedTaskForDay(Task task, DateTime day) {
+  if (!task.isCompleted) return false;
+  final completedDate = (task.completedAt ?? task.updatedAt).toLocal();
+  final target = day.toLocal();
+  return completedDate.year == target.year &&
+      completedDate.month == target.month &&
+      completedDate.day == target.day;
+}
+
+/// Checks whether a [task] belongs to the given calendar day (defaults to today).
+///
+/// For active (uncompleted) tasks:
+/// - Direct match on scheduled start (`reminderAt`) or finish (`dueDate`) on [referenceDate].
+/// - Recurring rule occurrences for [referenceDate].
+/// - Overdue tasks scheduled prior to today that remain uncompleted.
+/// - Unscheduled tasks without a due date.
+///
+/// For completed tasks:
+/// - Tasks completed on [referenceDate] (`isCompletedTaskForDay`).
+/// - Tasks scheduled for [referenceDate] that are marked complete.
+bool isTaskForToday(Task task, [DateTime? referenceDate]) {
+  final now = referenceDate ?? DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+
+  bool isSameCalendarDay(DateTime? dt) {
+    if (dt == null) return false;
+    final l = dt.toLocal();
+    return l.year == today.year && l.month == today.month && l.day == today.day;
+  }
+
+  if (task.isCompleted) {
+    return isCompletedTaskForDay(task, today) ||
+        isSameCalendarDay(task.dueDate) ||
+        isSameCalendarDay(task.reminderAt);
+  }
+
+  return isTaskActiveForDay(task, today);
 }

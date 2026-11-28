@@ -7,28 +7,43 @@ import '../models/subtask.dart';
 import '../models/recurrence_rule.dart';
 import '../utils/recurrence.dart';
 import '../utils/task_order.dart';
+import '../services/task_completion_writer.dart';
+import '../models/completion_event.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../../services/notification_service.dart';
 
 final taskListProvider = StateNotifierProvider<TaskNotifier, List<Task>>((ref) {
-  return TaskNotifier();
+  return TaskNotifier(onFirstLoad: () => ref.read(taskInitialLoadingProvider.notifier).state = false);
 });
 
+/// True until the first database read finishes. Lets screens show a skeleton
+/// instead of flashing the "no tasks" empty state on startup.
+final taskInitialLoadingProvider = StateProvider<bool>((ref) => true);
+
 class TaskNotifier extends StateNotifier<List<Task>> {
-  TaskNotifier() : super([]) {
-    _loadTasks();
+  final VoidCallback? _onFirstLoad;
+
+  TaskNotifier({VoidCallback? onFirstLoad})
+      : _onFirstLoad = onFirstLoad,
+        super([]) {
+    _loadTasks().whenComplete(() => _onFirstLoad?.call());
   }
 
   Isar? get _isar => AppDatabase.instanceOrNull;
+
+  Future<void> reloadTasks() async => _loadTasks();
 
   Future<void> _loadTasks() async {
     try {
       final db = _isar;
       if (db == null) return;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      await backfillCompletions(db);
       final tasks = await db.tasks.where().findAll();
 
-      // Self-healing: Repair any legacy tasks where due date was erroneously before start time
+      // 1. Self-healing: Repair any legacy tasks where due date was erroneously before start time
       for (final t in tasks) {
         if (t.reminderAt != null && t.dueDate != null && t.dueDate!.isBefore(t.reminderAt!)) {
           final repaired = t.copyWith(
@@ -41,9 +56,57 @@ class TaskNotifier extends StateNotifier<List<Task>> {
         }
       }
 
+      // 3. Auto-rollover recurring tasks when their next occurrence day arrives:
+      // When tomorrow/next scheduled day comes, completed recurring tasks reset to uncompleted!
+      final currentTasks = await db.tasks.where().findAll();
+      for (final t in currentTasks) {
+        if (shouldRecurrenceRollover(task: t, now: now)) {
+          final rule = t.recurrence!;
+          DateTime? nextDue = t.dueDate;
+          if (nextDue != null) {
+            while (nextDue!.isBefore(today)) {
+              nextDue = shiftRecurrence(nextDue, rule);
+            }
+          }
+          DateTime? nextReminder = t.reminderAt;
+          if (nextReminder != null) {
+            while (nextReminder!.isBefore(now)) {
+              nextReminder = shiftRecurrence(nextReminder, rule);
+            }
+          }
+
+          final rolledOver = t.copyWith(
+            isCompleted: false,
+            completedAt: null,
+            dueDate: nextDue,
+            reminderAt: nextReminder,
+            subtasks: t.subtasks.map((s) => s.copyWith(isDone: false)).toList(),
+            updatedAt: now,
+          );
+
+          await db.writeTxn(() async {
+            await db.tasks.put(rolledOver);
+          });
+          await _scheduleIfEnabled(rolledOver);
+        }
+      }
+
       final freshTasks = await db.tasks.where().findAll();
       // Sort tasks: uncompleted first, then by priority (descending), then by due date
       _sortAndSetState(freshTasks);
+
+      // Self-healing: Re-schedule reminders for all uncompleted future tasks (e.g. after reboot or update)
+      if (await _notificationsEnabled()) {
+        for (final t in freshTasks) {
+          if (!t.isCompleted) {
+            final hasFutureReminder = t.reminderAt != null && t.reminderAt!.isAfter(now);
+            final hasFutureDue = t.dueDate != null && t.dueDate!.isAfter(now);
+            if (hasFutureReminder || hasFutureDue) {
+              await NotificationService.scheduleTaskReminder(t);
+            }
+          }
+        }
+      }
     } catch (e) {
       debugPrint('Flow TaskNotifier load failed: $e');
     }
@@ -86,6 +149,7 @@ class TaskNotifier extends StateNotifier<List<Task>> {
 
   void _sortAndSetState(List<Task> tasks) {
     tasks.sort(compareTasks);
+    if (listEquals(state, tasks)) return;
     state = List.from(tasks);
   }
 
@@ -100,6 +164,7 @@ class TaskNotifier extends StateNotifier<List<Task>> {
     double wallpaperOffsetY = 0.0,
     String? soundPath,
     RecurrenceRule? recurrence,
+    String? projectId,
   }) async {
     final now = DateTime.now();
     DateTime? effectiveDueDate = dueDate;
@@ -122,6 +187,7 @@ class TaskNotifier extends StateNotifier<List<Task>> {
       wallpaperPath: wallpaperPath,
       wallpaperOffsetY: wallpaperOffsetY,
       soundPath: soundPath,
+      projectId: projectId,
     );
 
     await _guardedWrite((db) async {
@@ -137,26 +203,48 @@ class TaskNotifier extends StateNotifier<List<Task>> {
   Future<void> toggleTask(String taskId) async {
     final taskIndex = state.indexWhere((t) => t.uuid == taskId);
     if (taskIndex == -1) return;
+    await setTaskCompleted(taskId, !state[taskIndex].isCompleted);
+  }
 
-    final task = state[taskIndex];
-    final updatedTask = task.copyWith(
-      isCompleted: !task.isCompleted,
-      updatedAt: DateTime.now(),
-    );
+  /// Sets completion explicitly (idempotent). Records/removes the
+  /// [CompletionEvent] so analytics history survives rollover and deletion.
+  Future<void> setTaskCompleted(String taskId, bool done, {int? priority}) async {
+    final taskIndex = state.indexWhere((t) => t.uuid == taskId);
+    if (taskIndex == -1) return;
+
+    final change = applyCompletion(state[taskIndex], done, DateTime.now());
+    var updatedTask = change.task;
+    if (priority != null && priority != updatedTask.priority) {
+      updatedTask = updatedTask.copyWith(priority: priority);
+    }
+    if (!change.changed && updatedTask.priority == state[taskIndex].priority) return;
 
     await _guardedWrite((db) async {
-      await db.tasks.put(updatedTask);
+      await persistCompletion(db, CompletionChange(
+        updatedTask,
+        put: change.put,
+        deleteEventId: change.deleteEventId,
+      ));
     });
 
     // A completed task must not keep firing its old reminder.
     if (updatedTask.isCompleted) {
       await NotificationService.cancelTaskReminder(taskId);
-      // Recurring tasks spawn their next occurrence on completion.
-      await _spawnNextOccurrence(updatedTask);
     } else {
       await _scheduleIfEnabled(updatedTask);
     }
 
+    await _loadTasks();
+  }
+
+  /// Links a task to a project (or clears the link when [projectId] is null).
+  Future<void> updateTaskProject(String taskId, String? projectId) async {
+    final taskIndex = state.indexWhere((t) => t.uuid == taskId);
+    if (taskIndex == -1) return;
+    final updated = state[taskIndex].copyWith(projectId: projectId, updatedAt: DateTime.now());
+    await _guardedWrite((db) async {
+      await db.tasks.put(updated);
+    });
     await _loadTasks();
   }
 
@@ -166,6 +254,39 @@ class TaskNotifier extends StateNotifier<List<Task>> {
       await db.tasks.delete(hashId);
     });
     await NotificationService.cancelTaskReminder(taskId);
+    await _loadTasks();
+  }
+
+  /// Generic task updater used by AI to modify any combination of task fields.
+  Future<void> updateTask(String taskId, {
+    String? title,
+    String? notes,
+    DateTime? dueDate,
+    int? priority,
+  }) async {
+    final taskIndex = state.indexWhere((t) => t.uuid == taskId);
+    if (taskIndex == -1) return;
+
+    final task = state[taskIndex];
+    DateTime? effectiveDueDate = dueDate ?? task.dueDate;
+    if (effectiveDueDate != null && task.reminderAt != null && effectiveDueDate.isBefore(task.reminderAt!)) {
+      effectiveDueDate = task.reminderAt!.add(const Duration(minutes: 30));
+    }
+
+    final updatedTask = task.copyWith(
+      title: title ?? task.title,
+      notes: notes ?? task.notes,
+      dueDate: effectiveDueDate,
+      priority: priority ?? task.priority,
+      updatedAt: DateTime.now(),
+    );
+
+    await _guardedWrite((db) async {
+      await db.tasks.put(updatedTask);
+    });
+
+    await NotificationService.cancelTaskReminder(taskId);
+    await _scheduleIfEnabled(updatedTask);
     await _loadTasks();
   }
 
@@ -218,47 +339,7 @@ class TaskNotifier extends StateNotifier<List<Task>> {
   }
 
   Future<void> updateTaskStatusAndPriority(String taskId, bool isCompleted, int priority) async {
-    final taskIndex = state.indexWhere((t) => t.uuid == taskId);
-    if (taskIndex == -1) return;
-    final task = state[taskIndex];
-    final updatedTask = task.copyWith(
-      isCompleted: isCompleted,
-      priority: priority,
-      updatedAt: DateTime.now(),
-    );
-    await _guardedWrite((db) async {
-      await db.tasks.put(updatedTask);
-    });
-    if (isCompleted) {
-      await NotificationService.cancelTaskReminder(taskId);
-      await _spawnNextOccurrence(updatedTask);
-    }
-    await _loadTasks();
-  }
-
-  /// Spawns the next occurrence of a recurring task after completion.
-  /// Daily/weekly/monthly rules advance dueDate/reminderAt by [interval].
-  Future<void> _spawnNextOccurrence(Task completed) async {
-    final rule = completed.recurrence;
-    if (rule == null || rule.frequency == RecurrenceFrequency.none) return;
-
-    final now = DateTime.now();
-    final next = completed.copyWith(
-      uuid: const Uuid().v4(),
-      isCompleted: false,
-      dueDate: completed.dueDate == null ? null : shiftRecurrence(completed.dueDate!, rule),
-      reminderAt:
-          completed.reminderAt == null ? null : shiftRecurrence(completed.reminderAt!, rule),
-      subtasks: completed.subtasks.map((s) => s.copyWith(isDone: false)).toList(),
-      createdAt: now,
-      updatedAt: now,
-    );
-
-    await _guardedWrite((db) async {
-      await db.tasks.put(next);
-    });
-
-    await _scheduleIfEnabled(next);
+    await setTaskCompleted(taskId, isCompleted, priority: priority);
   }
 
   /// Updates (or clears, when null) a task's reminder, rescheduling accordingly.

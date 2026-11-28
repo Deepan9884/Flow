@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'core/db/app_database.dart';
+import 'services/alert_settings_service.dart';
 import 'services/notification_service.dart';
 import 'app.dart';
 
@@ -25,6 +26,7 @@ void main() async {
   // Initialize notifications eagerly so scheduled alarms can fire even when
   // the app is in the background. Errors are swallowed inside the service.
   try {
+    await AlertSettingsService.init();
     await NotificationService.init();
   } catch (_) {}
 

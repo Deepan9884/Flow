@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:isar/isar.dart';
 import 'package:uuid/uuid.dart';
@@ -16,6 +16,10 @@ class CategoryNotifier extends StateNotifier<List<Category>> {
   }
 
   Isar? get _isar => AppDatabase.instanceOrNull;
+
+  /// Re-reads from the database in place (used after cloud sync), keeping the
+  /// current list visible until the new one is ready.
+  Future<void> reload() => _loadCategories();
 
   Future<void> _loadCategories() async {
     try {
@@ -39,7 +43,9 @@ class CategoryNotifier extends StateNotifier<List<Category>> {
         });
         state = defaults;
       } else {
-        state = List.from(categories);
+        if (!listEquals(state, categories)) {
+          state = List.from(categories);
+        }
       }
     } catch (e) {
       debugPrint('Flow CategoryNotifier load failed: $e');

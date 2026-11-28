@@ -28,6 +28,8 @@ class Task with _$Task {
     String? wallpaperPath, // local file path to imported banner background image
     @Default(0.0) double wallpaperOffsetY, // vertical crop alignment -1.0 (top) .. 1.0 (bottom)
     String? soundPath, // local file path to imported custom audio file
+    DateTime? completedAt, // set when the task becomes completed, cleared on reopen
+    @Index() String? projectId, // ignore: invalid_annotation_target
   }) = _Task;
 
   // Hash code mapping for unique integer identification in Isar collections

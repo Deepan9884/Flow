@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../providers/task_provider.dart';
@@ -8,7 +7,10 @@ import '../models/task.dart';
 import '../widgets/kanban_task_card.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/add_task_sheet.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../widgets/desktop_task_dialog.dart';
+import '../../../widgets/flow_motion_ext.dart';
+import '../../../widgets/wallpaper_contrast.dart';
+import '../../../core/theme/app_theme.dart';
 
 enum KanbanColumn { todo, important, done }
 
@@ -71,7 +73,7 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
     final categories = ref.watch(categoryListProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final appWallpaperPath = ref.watch(themeProvider).appWallpaperPath;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 900;
 
     final todoTasks = tasks.where((t) => !t.isCompleted && t.priority == 0).toList();
     final importantTasks = tasks.where((t) => !t.isCompleted && t.priority > 0).toList();
@@ -80,22 +82,6 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          // Optional Background wallpaper with wash
-          if (appWallpaperPath != null && appWallpaperPath.isNotEmpty) ...[
-            Positioned.fill(
-              child: Image.file(
-                File(appWallpaperPath),
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
-            Positioned.fill(
-              child: Container(
-                color: theme.scaffoldBackgroundColor.withOpacity(0.90),
-              ),
-            ),
-          ],
-
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,7 +100,8 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                               fontFamily: 'Inter',
                               fontSize: 26,
                               fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onSurface,
+                              color: context.backdropText(theme.colorScheme.onSurface),
+                              shadows: context.backdropShadows,
                               letterSpacing: -0.5,
                             ),
                           ),
@@ -124,7 +111,8 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                             style: TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 13,
-                              color: isDark ? Colors.white60 : Colors.black54,
+                              color: context.backdropMuted(isDark ? Colors.white60 : Colors.black54),
+                              shadows: context.backdropShadows,
                             ),
                           ),
                         ],
@@ -134,7 +122,11 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                       FilledButton.icon(
                         onPressed: () {
                           final initialPriority = _currentPageIndex == 1 ? 2 : 0;
-                          showAddTaskSheet(context, ref, initialPriority: initialPriority);
+                          if (isDesktop) {
+                            showDesktopAddTaskDialog(context, ref, initialPriority: initialPriority);
+                          } else {
+                            showAddTaskSheet(context, ref, initialPriority: initialPriority);
+                          }
                         },
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF0058BE),
@@ -161,14 +153,70 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
 
                 const SizedBox(height: 8),
 
-                // Top Segmented Tabs (Also act as Drag Targets)
+                if (isDesktop)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _buildColumnPage(
+                              context: context,
+                              title: 'To Do',
+                              subtitle: 'Tasks to get started on',
+                              column: KanbanColumn.todo,
+                              tasks: todoTasks,
+                              categories: categories,
+                              accentColor: const Color(0xFF0058BE),
+                              icon: Icons.radio_button_unchecked_rounded,
+                              isDark: isDark,
+                              isDesktop: true,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _buildColumnPage(
+                              context: context,
+                              title: 'Important',
+                              subtitle: 'High & critical priority items',
+                              column: KanbanColumn.important,
+                              tasks: importantTasks,
+                              categories: categories,
+                              accentColor: const Color(0xFFF59E0B),
+                              icon: Icons.star_rounded,
+                              isDark: isDark,
+                              isDesktop: true,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: _buildColumnPage(
+                              context: context,
+                              title: 'Done',
+                              subtitle: 'Completed tasks and achievements',
+                              column: KanbanColumn.done,
+                              tasks: doneTasks,
+                              categories: categories,
+                              accentColor: const Color(0xFF10B981),
+                              icon: Icons.check_circle_rounded,
+                              isDark: isDark,
+                              isDesktop: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  // Top Segmented Tabs (Also act as Drag Targets)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: isDark
+                      color: context.solidOnWallpaper(isDark
                           ? const Color(0xFF1E1E1E).withOpacity(0.9)
-                          : const Color(0xFFE2E8F0).withOpacity(0.6),
+                          : const Color(0xFFE2E8F0).withOpacity(0.6)),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     padding: const EdgeInsets.all(5),
@@ -263,11 +311,12 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  );
   }
 
   Widget _buildSegmentTab({
@@ -388,6 +437,7 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
     required Color accentColor,
     required IconData icon,
     required bool isDark,
+    bool isDesktop = false,
   }) {
     return DragTarget<Task>(
       onAcceptWithDetails: (details) {
@@ -396,13 +446,69 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
       builder: (context, candidateData, rejectedData) {
         final isHovered = candidateData.isNotEmpty;
 
+        final cardWidth = isDesktop ? 280.0 : MediaQuery.of(context).size.width - 32;
+
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Column Info Bar
-              Padding(
+              if (isDesktop) ...[
+                // Desktop Column Header
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8, left: 4, right: 4),
+                  child: Row(
+                    children: [
+                      Icon(icon, size: 18, color: accentColor),
+                      const SizedBox(width: 8),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: context.backdropText(isDark ? Colors.white : const Color(0xFF191C1D)),
+                          shadows: context.backdropShadows,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: context.onWallpaper
+                              ? Color.alphaBlend(accentColor.withOpacity(0.18), context.flowSurface)
+                              : accentColor.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${tasks.length}',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: accentColor,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      InkWell(
+                        onTap: () {
+                          final initialPriority = column == KanbanColumn.important ? 2 : 0;
+                          showDesktopAddTaskDialog(context, ref, initialPriority: initialPriority);
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(Icons.add, size: 18, color: accentColor),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (!isDesktop)
+                // Column Info Bar
+                Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
@@ -415,16 +521,21 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? Colors.white54 : Colors.black45,
+                    Expanded(
+                      child: Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: context.backdropMuted(isDark ? Colors.white54 : Colors.black45),
+                          shadows: context.backdropShadows,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     // Column specific add button
                     InkWell(
                       onTap: () {
@@ -485,7 +596,6 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                           separatorBuilder: (context, index) => const SizedBox(height: 10),
                           itemBuilder: (context, index) {
                             final task = tasks[index];
-                            final cardWidth = MediaQuery.of(context).size.width - 32;
 
                             return LongPressDraggable<Task>(
                               data: task,
@@ -524,7 +634,7 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                                 onDelete: () => ref.read(taskListProvider.notifier).deleteTask(task.uuid),
                                 onMoveColumn: (targetCol) => _moveTaskToColumn(task, targetCol),
                               ),
-                            );
+                            ).flowEntrance(index);
                           },
                         ),
                 ),
@@ -585,7 +695,8 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                   fontFamily: 'Inter',
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF191C1D),
+                  color: context.backdropText(isDark ? Colors.white : const Color(0xFF191C1D)),
+                  shadows: context.backdropShadows,
                 ),
               ),
               const SizedBox(height: 6),
@@ -595,7 +706,8 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                 style: TextStyle(
                   fontFamily: 'Inter',
                   fontSize: 12.5,
-                  color: isDark ? Colors.white54 : Colors.black45,
+                  color: context.backdropMuted(isDark ? Colors.white54 : Colors.black45),
+                  shadows: context.backdropShadows,
                   height: 1.4,
                 ),
               ),
@@ -607,6 +719,7 @@ class _KanbanScreenState extends ConsumerState<KanbanScreen> {
                 },
                 style: OutlinedButton.styleFrom(
                   foregroundColor: accentColor,
+                  backgroundColor: context.onWallpaper ? context.flowSurface.withValues(alpha: 0.92) : null,
                   side: BorderSide(color: accentColor.withOpacity(0.5)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),

@@ -3,6 +3,10 @@ import 'package:path_provider/path_provider.dart';
 import '../../features/tasks/models/task.dart';
 import '../../features/categories/models/category.dart';
 import '../theme/theme_config.dart';
+import '../../features/tasks/models/completion_event.dart';
+import '../../features/projects/models/project.dart';
+import '../../features/projects/models/commit_event.dart';
+import '../../features/projects/models/focus_session.dart';
 
 class AppDatabase {
   static Isar? _isar;
@@ -39,6 +43,10 @@ class AppDatabase {
         TaskSchema,
         CategorySchema,
         ThemeConfigSchema,
+        CompletionEventSchema,
+        ProjectSchema,
+        CommitEventSchema,
+        FocusSessionSchema,
       ],
       directory: dir.path,
     );

@@ -1,7 +1,13 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:toastification/toastification.dart';
 import 'main_shell.dart';
 import 'core/theme/theme_provider.dart';
+import 'core/theme/app_theme.dart';
+import 'widgets/flow_glass.dart';
+import 'features/cloud/auth_screen.dart';
+import 'features/cloud/cloud_bootstrap.dart';
 
 class FlowApp extends ConsumerWidget {
   const FlowApp({super.key});
@@ -10,29 +16,21 @@ class FlowApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final isDark = theme.isDark;
+    final wallpaper = theme.appWallpaperPath;
+    final onWallpaper = wallpaper != null && wallpaper.isNotEmpty && File(wallpaper).existsSync();
 
-    // Phase 1 Custom Material 3 theme build using design system specifications
-    // Background: #F8F9FA, Primary Accent: #0058BE, Typography: Inter
-    final themeData = ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF0058BE),
-        brightness: isDark ? Brightness.dark : Brightness.light,
-        background: isDark ? const Color(0xFF121212) : const Color(0xFFF8F9FA),
-        surface: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFFFFFFF),
-        onBackground: isDark ? Colors.white : const Color(0xFF191C1D),
-        onSurface: isDark ? Colors.white : const Color(0xFF191C1D),
-        primary: const Color(0xFF0058BE),
+    return ToastificationWrapper(
+      child: MaterialApp(
+        title: 'Flow',
+        theme: AppTheme.build(isDark: false, onWallpaper: onWallpaper),
+        darkTheme: AppTheme.build(isDark: true, onWallpaper: onWallpaper),
+        themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+        themeAnimationDuration: FlowMotion.base,
+        builder: (context, child) =>
+            CloudBootstrap(child: FlowBackdrop(child: child ?? const SizedBox.shrink())),
+        debugShowCheckedModeBanner: false,
+        home: const AuthGate(child: MainShell()),
       ),
-      fontFamily: 'Inter',
-      scaffoldBackgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF8F9FA),
-    );
-
-    return MaterialApp(
-      title: 'Flow',
-      theme: themeData,
-      debugShowCheckedModeBanner: false,
-      home: const MainShell(),
     );
   }
 }

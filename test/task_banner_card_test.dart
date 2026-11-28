@@ -28,7 +28,7 @@ void main() {
       )));
 
       expect(find.text('Buy milk'), findsOneWidget);
-      expect(find.text('WORK'), findsOneWidget);
+      expect(find.text('Work'), findsOneWidget);
     });
 
     testWidgets('tap fires onTap', (tester) async {
@@ -53,10 +53,10 @@ void main() {
         onDelete: () => deleted = true,
       )));
 
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked_rounded), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.radio_button_unchecked));
+      await tester.tap(find.byIcon(Icons.radio_button_unchecked_rounded));
       await tester.tap(find.byIcon(Icons.delete_outline));
       expect(toggled, isTrue);
       expect(deleted, isTrue);

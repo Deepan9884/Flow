@@ -3,14 +3,24 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../models/recurrence_rule.dart';
 import '../../categories/providers/category_provider.dart';
 import '../providers/task_provider.dart';
+import '../../projects/widgets/project_picker.dart';
 import '../../../widgets/wallpaper_picker_tile.dart';
 import 'sound_selection_modal.dart';
 import 'package:intl/intl.dart';
 import '../utils/task_ui_helpers.dart';
+import '../../../widgets/flow_toast.dart';
 
-void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority = 0}) {
-    final titleController = TextEditingController();
-    final notesController = TextEditingController();
+void showAddTaskSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  int initialPriority = 0,
+  String? initialCategoryId,
+  String? initialTitle,
+  String? initialNotes,
+  String? initialProjectId,
+}) {
+    final titleController = TextEditingController(text: initialTitle ?? '');
+    final notesController = TextEditingController(text: initialNotes ?? '');
     DateTime selectedDate = DateTime.now();
     bool hasSelectedDate = true;
 
@@ -26,7 +36,8 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
     int selectedPriority = initialPriority;
     RecurrenceFrequency selectedFrequency = RecurrenceFrequency.none;
     List<int> selectedWeekdays = [DateTime.now().weekday];
-    String? selectedCategoryId;
+    String? selectedCategoryId = initialCategoryId;
+    String? selectedProjectId = initialProjectId;
     String? pickedWallpaperPath;
     double pickedWallpaperOffsetY = 0.0;
     String? pickedSoundPath;
@@ -320,6 +331,11 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
                             },
                           ),
                           const SizedBox(height: 16),
+                          ProjectPickerField(
+                            value: selectedProjectId,
+                            onChanged: (v) => setSheetState(() => selectedProjectId = v),
+                          ),
+                          const SizedBox(height: 16),
                         ],
 
                     // Schedule & Reminders Section Header
@@ -585,15 +601,7 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
                                   final compM = time.hour * 60 + time.minute;
                                   if (compM <= startM) {
                                     if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Completion time must be after start time (${selectedStartTime!.format(context)}).',
-                                          ),
-                                          backgroundColor: Colors.redAccent,
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
+                                      flowToast('Completion time must be after start time (${selectedStartTime!.format(context)}).', type: FlowToastType.error);
                                     }
                                     return;
                                   }
@@ -1017,13 +1025,7 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
 
                             // Safeguard: Ensure completion deadline is not earlier than start time
                             if (finalStartTime != null && finalDueDate != null && finalDueDate.isBefore(finalStartTime)) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Completion time cannot be earlier than start time.'),
-                                  backgroundColor: Colors.redAccent,
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
+                              flowToast('Completion time cannot be earlier than start time.', type: FlowToastType.error);
                               return;
                             }
 
@@ -1034,6 +1036,7 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
                                   reminderAt: finalStartTime,
                                   priority: selectedPriority,
                                   categoryIds: selectedCategoryId != null ? [selectedCategoryId!] : const [],
+                                  projectId: selectedProjectId,
                                   wallpaperPath: pickedWallpaperPath,
                                   wallpaperOffsetY: pickedWallpaperOffsetY,
                                   soundPath: pickedSoundPath,
@@ -1047,41 +1050,9 @@ void showAddTaskSheet(BuildContext context, WidgetRef ref, {int initialPriority 
                             Navigator.pop(context);
 
                             if (finalStartTime != null) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Row(
-                                    children: [
-                                      const Icon(Icons.notifications_active_rounded, color: Colors.white, size: 18),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'Task added! Reminder set for ${DateFormat('h:mm a').format(finalStartTime)}',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  duration: const Duration(seconds: 3),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
+                              flowToast('Task added! Reminder set for ${DateFormat('h:mm a').format(finalStartTime)}', type: FlowToastType.success);
                             } else if (!hasSelectedDate) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Row(
-                                    children: [
-                                      Icon(Icons.spa_rounded, color: Colors.white, size: 18),
-                                      SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'At Leisure task added! Complete whenever you are free.',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  duration: Duration(seconds: 3),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
+                              flowToast('At Leisure task added! Complete whenever you are free.', type: FlowToastType.success);
                             }
                           }
                         },

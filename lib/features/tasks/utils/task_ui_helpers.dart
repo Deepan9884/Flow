@@ -1,5 +1,25 @@
 import 'package:flutter/material.dart';
 import '../models/recurrence_rule.dart';
+import '../models/task.dart';
+import '../../categories/models/category.dart';
+
+Color resolveCategoryColor(List<Category> categories, Task task) {
+  if (task.categoryIds.isEmpty) return const Color(0xFF0058BE);
+  final id = task.categoryIds.first;
+  for (final c in categories) {
+    if (c.uuid == id) return Color(c.colorValue);
+  }
+  return const Color(0xFF0058BE);
+}
+
+String? resolveCategoryLabel(List<Category> categories, Task task) {
+  if (task.categoryIds.isEmpty) return null;
+  final id = task.categoryIds.first;
+  for (final c in categories) {
+    if (c.uuid == id) return c.name;
+  }
+  return id;
+}
 
 /// Shared display helpers for task UI (single source of truth for labels,
 /// colors, and date formatting across screens and sheets).
